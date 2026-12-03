@@ -12,7 +12,8 @@ import datetime as dt, json, os, re, sys, time, urllib.error, urllib.parse, urll
 
 FINESTRA_ORE = 3
 CALENDARIO = "42b00e43-cd74-8185-b627-000b191a7add"
-GRAPH = "https://graph.facebook.com/v21.0"
+GRAPH = "https://graph.facebook.com/v27.0"  # reel di prova (trial_params) richiede una versione recente
+PROVA_MODI = {"Automatica": "SS_PERFORMANCE", "Manuale": "MANUAL"}  # se vuota: Automatica
 MAX_CAPTION, MAX_HASHTAG = 2200, 30
 IMG_OK, VID_OK = (".jpg", ".jpeg"), (".mp4", ".mov")
 
@@ -112,10 +113,20 @@ class StorieParziali(Exception):
         self.fatte, self.totali = fatte, totali
 
 
-def pubblica_contenuto(formato, urls, didascalia):
+def strategia_prova(p):
+    """Se la riga è un reel di prova, restituisce 'SS_PERFORMANCE' o 'MANUAL'; altrimenti None."""
+    if not casella(p, "Reel di prova"):
+        return None
+    modo = (p.get("Modalità prova", {}).get("select") or {}).get("name", "Automatica")
+    return PROVA_MODI.get(modo, "SS_PERFORMANCE")
+
+
+def pubblica_contenuto(formato, urls, didascalia, prova=None):
     ig = E["INSTAGRAM_USER_ID"]
     if formato == "Reel":
-        c = graph("POST", f"{ig}/media", media_type="REELS", video_url=urls[0], caption=didascalia, share_to_feed="true")["id"]
+        extra = {"trial_params": json.dumps({"graduation_strategy": prova})} if prova else {}
+        c = graph("POST", f"{ig}/media", media_type="REELS", video_url=urls[0], caption=didascalia,
+                  share_to_feed="true", **extra)["id"]
     elif formato == "Storia":
         # più file = più storie, una dopo l'altra nell'ordine del campo File
         fatte = 0
@@ -145,8 +156,10 @@ def pubblica_contenuto(formato, urls, didascalia):
 def problemi(formato, p, file_urls):
     """Elenco dei motivi per cui il contenuto non si può pubblicare (vuoto = tutto a posto)."""
     m = []
+    if casella(p, "Reel di prova") and formato != "Reel":
+        m.append("la prova esiste solo per i reel (togli la casella \"Reel di prova\")")
     if not file_urls:
-        return ["manca il file"]
+        return m + ["manca il file"]
     if formato == "Reel":
         if len(file_urls) != 1 or estensione(file_urls[0]) not in VID_OK:
             m.append("il reel vuole un solo file video .mp4 o .mov")
@@ -206,13 +219,15 @@ def main():
         if m:
             print("SALTATO:", titolo, "->", "; ".join(m)); errori += 1; continue
         didascalia = "" if formato == "Storia" else testo(p["Didascalia corretta"]).strip()
+        prova = strategia_prova(p)
+        etichetta = f" | REEL DI PROVA ({prova})" if prova else ""
         if DRY:
             tipi = [file_raggiungibile(u) for u in urls]
-            print(f"PROVA OK, pubblicherei: {titolo} | {formato} | {quando.isoformat()} | "
+            print(f"PROVA OK, pubblicherei: {titolo} | {formato}{etichetta} | {quando.isoformat()} | "
                   f"{len(didascalia)} caratteri | file: {tipi}")
             continue
         try:
-            media, link = pubblica_contenuto(formato, urls, didascalia)
+            media, link = pubblica_contenuto(formato, urls, didascalia, prova)
         except StorieParziali as e:
             # alcune storie sono uscite: si spunta comunque, altrimenti al giro dopo uscirebbero doppie
             print("ERRORE PARZIALE su", titolo, ":", e); errori += 1
@@ -232,7 +247,7 @@ def main():
         except Exception as e:
             print("ATTENZIONE: pubblicato ma non spuntato in Notion, spuntare a mano per evitare doppioni:", titolo, e)
             errori += 1
-        print("Pubblicato:", titolo, link)
+        print("Pubblicato:", titolo, link, f"(come reel di prova, modalità {prova})" if prova else "")
     if errori:
         sys.exit(1)
 
