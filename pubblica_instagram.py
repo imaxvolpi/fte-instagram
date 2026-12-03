@@ -32,6 +32,11 @@ def carica_chiavi_locali():
 
 carica_chiavi_locali()
 E = os.environ
+for _k in ("INSTAGRAM_ACCESS_TOKEN", "INSTAGRAM_USER_ID", "NOTION_TOKEN"):
+    if _k in E:  # toglie spazi, a capo e virgolette finiti per sbaglio nei secret
+        E[_k] = "".join(E[_k].split()).strip("\"'")
+print("Lunghezze chiavi (non i valori): token Instagram", len(E.get("INSTAGRAM_ACCESS_TOKEN", "")),
+      "| id Instagram", len(E.get("INSTAGRAM_USER_ID", "")), "| Notion", len(E.get("NOTION_TOKEN", "")))
 DRY = E.get("DRY_RUN") == "1"
 
 
@@ -101,13 +106,29 @@ def aspetta(container_id, minuti=6):
     raise RuntimeError("Instagram non ha finito di elaborare il file in tempo")
 
 
+class StorieParziali(Exception):
+    def __init__(self, fatte, totali, causa):
+        super().__init__(f"pubblicate {fatte} storie su {totali}: {causa}")
+        self.fatte, self.totali = fatte, totali
+
+
 def pubblica_contenuto(formato, urls, didascalia):
     ig = E["INSTAGRAM_USER_ID"]
     if formato == "Reel":
         c = graph("POST", f"{ig}/media", media_type="REELS", video_url=urls[0], caption=didascalia, share_to_feed="true")["id"]
     elif formato == "Storia":
-        chiave = "video_url" if estensione(urls[0]) in VID_OK else "image_url"
-        c = graph("POST", f"{ig}/media", media_type="STORIES", **{chiave: urls[0]})["id"]
+        # più file = più storie, una dopo l'altra nell'ordine del campo File
+        fatte = 0
+        for u in urls:
+            try:
+                chiave = "video_url" if estensione(u) in VID_OK else "image_url"
+                s = graph("POST", f"{ig}/media", media_type="STORIES", **{chiave: u})["id"]
+                aspetta(s)
+                graph("POST", f"{ig}/media_publish", creation_id=s)
+                fatte += 1
+            except Exception as e:
+                raise StorieParziali(fatte, len(urls), e)
+        return f"{fatte} storie", None
     else:  # Carosello
         figli = []
         for u in urls:
@@ -130,11 +151,12 @@ def problemi(formato, p, file_urls):
         if len(file_urls) != 1 or estensione(file_urls[0]) not in VID_OK:
             m.append("il reel vuole un solo file video .mp4 o .mov")
     elif formato == "Storia":
-        if len(file_urls) != 1 or estensione(file_urls[0]) not in IMG_OK + VID_OK:
-            m.append("la storia vuole un solo file (.jpg, .mp4 o .mov)")
+        if any(estensione(u) not in IMG_OK + VID_OK for u in file_urls):
+            m.append("le storie vogliono file .jpg, .mp4 o .mov (ogni file è una storia, nell'ordine del campo File)")
     elif formato == "Carosello":
         if not 2 <= len(file_urls) <= 10:
-            m.append(f"il carosello vuole da 2 a 10 immagini (ce ne sono {len(file_urls)})")
+            m.append(f"il carosello vuole da 2 a 10 immagini (ce ne sono {len(file_urls)}): "
+                     "l'API di Instagram non accetta più di 10 slide, anche se l'app ne permette 20")
         if any(estensione(u) not in IMG_OK for u in file_urls):
             m.append("le slide del carosello devono essere .jpg")
     else:
@@ -191,6 +213,14 @@ def main():
             continue
         try:
             media, link = pubblica_contenuto(formato, urls, didascalia)
+        except StorieParziali as e:
+            # alcune storie sono uscite: si spunta comunque, altrimenti al giro dopo uscirebbero doppie
+            print("ERRORE PARZIALE su", titolo, ":", e); errori += 1
+            if e.fatte:
+                notion("PATCH", "pages/" + r["id"], {"properties": {
+                    "Pubblicato su Instagram": {"checkbox": True},
+                    "Note": {"rich_text": [{"text": {"content": f"Uscite {e.fatte} storie su {e.totali}. Le altre vanno pubblicate a mano."}}]}}})
+            continue
         except Exception as e:
             print("ERRORE su", titolo, ":", e); errori += 1; continue
         try:
