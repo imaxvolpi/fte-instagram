@@ -121,10 +121,18 @@ def strategia_prova(p):
     return PROVA_MODI.get(modo, "SS_PERFORMANCE")
 
 
-def pubblica_contenuto(formato, urls, didascalia, prova=None):
+def copertina(p):
+    """URL della copertina del reel (campo Copertina), o None se non c'è."""
+    f = p.get("Copertina", {}).get("files") or []
+    return (f[0].get("file") or f[0].get("external"))["url"] if f else None
+
+
+def pubblica_contenuto(formato, urls, didascalia, prova=None, cover=None):
     ig = E["INSTAGRAM_USER_ID"]
     if formato == "Reel":
         extra = {"trial_params": json.dumps({"graduation_strategy": prova})} if prova else {}
+        if cover:
+            extra["cover_url"] = cover  # se manca, Instagram sceglie un fotogramma
         c = graph("POST", f"{ig}/media", media_type="REELS", video_url=urls[0], caption=didascalia,
                   share_to_feed="true", **extra)["id"]
     elif formato == "Storia":
@@ -158,6 +166,14 @@ def problemi(formato, p, file_urls):
     m = []
     if casella(p, "Reel di prova") and formato != "Reel":
         m.append("la prova esiste solo per i reel (togli la casella \"Reel di prova\")")
+    cov = copertina(p)
+    if cov:
+        if formato != "Reel":
+            m.append("la copertina esiste solo per i reel (svuota il campo \"Copertina\")")
+        elif estensione(cov) not in IMG_OK:
+            m.append("la copertina deve essere un file .jpg")
+        elif not casella(p, "Copertina approvata"):
+            m.append("la copertina c'è ma non è approvata (spunta \"Copertina approvata\", oppure svuota il campo Copertina)")
     if not file_urls:
         return m + ["manca il file"]
     if formato == "Reel":
@@ -220,14 +236,15 @@ def main():
             print("SALTATO:", titolo, "->", "; ".join(m)); errori += 1; continue
         didascalia = "" if formato == "Storia" else testo(p["Didascalia corretta"]).strip()
         prova = strategia_prova(p)
-        etichetta = f" | REEL DI PROVA ({prova})" if prova else ""
+        cover = copertina(p) if formato == "Reel" else None
+        etichetta = (f" | REEL DI PROVA ({prova})" if prova else "") + (" | con copertina" if cover else " | copertina di Instagram")
         if DRY:
-            tipi = [file_raggiungibile(u) for u in urls]
+            tipi = [file_raggiungibile(u) for u in urls + ([cover] if cover else [])]
             print(f"PROVA OK, pubblicherei: {titolo} | {formato}{etichetta} | {quando.isoformat()} | "
                   f"{len(didascalia)} caratteri | file: {tipi}")
             continue
         try:
-            media, link = pubblica_contenuto(formato, urls, didascalia, prova)
+            media, link = pubblica_contenuto(formato, urls, didascalia, prova, cover)
         except StorieParziali as e:
             # alcune storie sono uscite: si spunta comunque, altrimenti al giro dopo uscirebbero doppie
             print("ERRORE PARZIALE su", titolo, ":", e); errori += 1
