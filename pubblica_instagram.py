@@ -13,7 +13,7 @@ import datetime as dt, json, os, re, sys, time, urllib.error, urllib.parse, urll
 FINESTRA_ORE = 3
 CALENDARIO = "42b00e43-cd74-8185-b627-000b191a7add"
 GRAPH = "https://graph.facebook.com/v27.0"  # reel di prova (trial_params) richiede una versione recente
-PROVA_MODI = {"Automatica": "SS_PERFORMANCE", "Manuale": "MANUAL"}  # se vuota: Automatica
+PROVA_MODI = {"Automatica": "SS_PERFORMANCE", "Manuale": "MANUAL"}  # se vuota: Manuale (Max, 04/12)
 MAX_CAPTION, MAX_HASHTAG = 2200, 30
 IMG_OK, VID_OK = (".jpg", ".jpeg"), (".mp4", ".mov")
 
@@ -117,8 +117,8 @@ def strategia_prova(p):
     """Se la riga è un reel di prova, restituisce 'SS_PERFORMANCE' o 'MANUAL'; altrimenti None."""
     if not casella(p, "Reel di prova"):
         return None
-    modo = (p.get("Modalità prova", {}).get("select") or {}).get("name", "Automatica")
-    return PROVA_MODI.get(modo, "SS_PERFORMANCE")
+    modo = (p.get("Modalità prova", {}).get("select") or {}).get("name", "Manuale")
+    return PROVA_MODI.get(modo, "MANUAL")
 
 
 def copertina(p):
