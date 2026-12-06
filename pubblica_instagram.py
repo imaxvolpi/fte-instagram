@@ -226,8 +226,8 @@ def main():
     errori = 0
     for quando, r in dovuti:
         p = r["properties"]
-        titolo = testo(p["Titolo contenuto"])
         formato = (p["Formato"]["select"] or {}).get("name", "")
+        titolo = f"{formato or 'contenuto'} del {quando:%d/%m %H:%M} (riga {r['id'][:8]})"  # mai il titolo vero nei log: il repository è pubblico
         if formato != "Storia" and not casella(p, "Didascalia approvata"):
             print("SALTATO (didascalia non approvata):", titolo); continue
         urls = [(f.get("file") or f.get("external"))["url"] for f in p["File"]["files"]]
